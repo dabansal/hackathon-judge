@@ -6,6 +6,7 @@ import { EvaluationProgress } from './components/EvaluationProgress.tsx';
 import { EvaluationReportView } from './components/EvaluationReportView.tsx';
 import { GuideReferenceView } from './components/GuideReferenceView.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
+import { MobileQrUploadPage } from './components/MobileQrUploadPage.tsx';
 import { Sidebar, type WorkspaceTab } from './components/Sidebar.tsx';
 import type {
   DecisionsReport,
@@ -29,6 +30,11 @@ function loadStoredEvaluations(): EvaluationRecord[] {
 }
 
 export default function App() {
+  const [uploadSessionCode, setUploadSessionCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('upload')?.trim() || '';
+    return /^[A-Za-z0-9_-]{4,32}$/.test(code) ? code : null;
+  });
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('evaluate');
   const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(() => loadStoredEvaluations());
   const [activeEvaluationId, setActiveEvaluationId] = useState<string | null>(null);
@@ -173,6 +179,20 @@ export default function App() {
         : activeTab === 'compare'
           ? 'Compare Ideas'
           : 'Builder Guide';
+
+  if (uploadSessionCode) {
+    return (
+      <MobileQrUploadPage
+        sessionCode={uploadSessionCode}
+        onExitToWorkbench={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('upload');
+          window.history.replaceState({}, '', url.pathname + url.search);
+          setUploadSessionCode(null);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900">

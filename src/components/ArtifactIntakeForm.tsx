@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ArrowRight,
   FileCode2,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { SAMPLE_SUBMISSIONS } from '../data/guideReference.ts';
 import type { BinaryArtifact, SubmissionPayload, TextArtifact } from '../types/evaluation.ts';
+import { QrUploadPanel } from './QrUploadPanel.tsx';
 
 interface ArtifactIntakeFormProps {
   onSubmit: (payload: SubmissionPayload) => void;
@@ -161,6 +162,25 @@ export function ArtifactIntakeForm({
       return next;
     });
   };
+
+  const handleIncomingQrText = useCallback((artifact: TextArtifact) => {
+    setTextArtifacts((prev) => {
+      if (prev.some((item) => item.id === artifact.id)) return prev;
+      const cleaned =
+        prev.length === 1 && prev[0].id === 'initial-1' && !prev[0].content.trim()
+          ? []
+          : prev;
+      return [...cleaned, artifact];
+    });
+    setActiveSnippetId(artifact.id);
+  }, []);
+
+  const handleIncomingQrBinary = useCallback((artifact: BinaryArtifact) => {
+    setBinaryArtifacts((prev) => {
+      if (prev.some((item) => item.id === artifact.id)) return prev;
+      return [...prev.slice(0, 5), artifact];
+    });
+  }, []);
 
   const processFiles = async (files: FileList | File[]) => {
     setUploadError(null);
@@ -457,8 +477,13 @@ export function ArtifactIntakeForm({
             />
           </div>
 
-          {/* Drop Zone */}
+          {/* QR Upload & Drop Zone */}
           <div className="p-5 space-y-5">
+            <QrUploadPanel
+              onIncomingTextArtifact={handleIncomingQrText}
+              onIncomingBinaryArtifact={handleIncomingQrBinary}
+            />
+
             <div
               onDragOver={(e) => {
                 e.preventDefault();

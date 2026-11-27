@@ -4,6 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { runHackathonEvaluation, runJudgeFollowUp } from './server/geminiEvaluator.ts';
+import {
+  addFileToUploadSession,
+  createUploadSession,
+  getSessionFile,
+  getUploadSessionMeta,
+  removeFileFromUploadSession,
+} from './server/uploadSessions.ts';
 import type { SubmissionPayload } from './src/types/evaluation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -187,6 +194,143 @@ async function startServer() {
       console.error('[followup] error:', formatted.message);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  app.post('/api/upload-sessions', (_req, res) => {
+    const session = createUploadSession();
+    res.status(201).json({
+      ...session,
+      appUrl: process.env.APP_URL || '',
+    });
+  });
+
+  app.get('/api/upload-sessions/:code', (req, res) => {
+    const code = String(req.params.code || '').trim();
+    if (!/^[A-Za-z0-9_-]{4,32}$/.test(code)) {
+      res.status(400).json({ error: 'Invalid upload session code.' });
+      return;
+    }
+    const meta = getUploadSessionMeta(code);
+    if (!meta) {
+      res.status(404).json({ error: 'Upload session not found or expired.' });
+      return;
+    }
+    res.json(meta);
+  });
+
+  app.get('/api/upload-sessions/:code/files/:fileId', (req, res) => {
+    const code = String(req.params.code || '').trim();
+    const fileId = String(req.params.fileId || '').trim();
+    const file = getSessionFile(code, fileId);
+    if (!file) {
+      res.status(404).json({ error: 'Uploaded file not found or session expired.' });
+      return;
+    }
+    res.json({ file });
+  });
+
+  app.post('/api/upload-sessions/:code/files', (req, res) => {
+    const code = String(req.params.code || '').trim();
+    if (!/^[A-Za-z0-9_-]{4,32}$/.test(code)) {
+      res.status(400).json({ error: 'Invalid upload session code.' });
+      return;
+    }
+
+    const body = req.body as {
+      filename?: unknown;
+      mode?: unknown;
+      language?: unknown;
+      kind?: unknown;
+      mimeType?: unknown;
+      sizeBytes?: unknown;
+      textContent?: unknown;
+      base64Data?: unknown;
+      senderName?: unknown;
+    };
+
+    const filename = typeof body?.filename === 'string' ? body.filename.trim().slice(0, 180) : '';
+    const mode = body?.mode === 'text' || body?.mode === 'binary' ? body.mode : null;
+    const mimeType = typeof body?.mimeType === 'string' ? body.mimeType.trim() : 'application/octet-stream';
+    const senderName = typeof body?.senderName === 'string' ? body.senderName.trim().slice(0, 80) : undefined;
+
+    if (!filename || !mode) {
+      res.status(400).json({ error: 'Filename and upload mode are required.' });
+      return;
+    }
+
+    if (mode === 'text') {
+      const textContent = typeof body.textContent === 'string' ? body.textContent : '';
+      if (!textContent.trim()) {
+        res.status(400).json({ error: 'Text document content cannot be empty.' });
+        return;
+      }
+      if (textContent.length > 120000) {
+        res.status(400).json({ error: `"${filename}" exceeds the 120 KB text limit.` });
+        return;
+      }
+      const saved = addFileToUploadSession(code, {
+        filename,
+        mode: 'text',
+        language: typeof body.language === 'string' ? body.language.slice(0, 32) : 'text',
+        mimeType,
+        sizeBytes: Buffer.byteLength(textContent, 'utf8'),
+        textContent,
+        senderName,
+      });
+      if (!saved.ok) {
+        res.status(saved.status).json({ error: saved.error });
+        return;
+      }
+      res.status(201).json({ file: saved.meta });
+      return;
+    }
+
+    const base64Data = typeof body.base64Data === 'string' ? body.base64Data : '';
+    const sizeBytes = typeof body.sizeBytes === 'number' ? body.sizeBytes : Math.floor((base64Data.length * 3) / 4);
+    const kind =
+      body.kind === 'image' || body.kind === 'document' || body.kind === 'video' || body.kind === 'audio'
+        ? body.kind
+        : null;
+
+    if (!base64Data || !kind) {
+      res.status(400).json({ error: 'Binary upload requires valid file data and kind.' });
+      return;
+    }
+    const allowedMime = ALLOWED_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix));
+    if (!allowedMime) {
+      res.status(400).json({ error: `Unsupported file type (${mimeType}).` });
+      return;
+    }
+    if (sizeBytes > MAX_SINGLE_FILE_BYTES) {
+      res.status(400).json({ error: `"${filename}" exceeds the 18 MB upload limit.` });
+      return;
+    }
+
+    const saved = addFileToUploadSession(code, {
+      filename,
+      mode: 'binary',
+      kind,
+      mimeType,
+      sizeBytes,
+      base64Data,
+      senderName,
+    });
+    if (!saved.ok) {
+      res.status(saved.status).json({ error: saved.error });
+      return;
+    }
+    res.status(201).json({ file: saved.meta });
+  });
+
+  app.delete('/api/upload-sessions/:code/files/:fileId', (req, res) => {
+    const code = String(req.params.code || '').trim();
+    const fileId = String(req.params.fileId || '').trim();
+    const removed = removeFileFromUploadSession(code, fileId);
+    if (!removed) {
+      res.status(404).json({ error: 'File or session not found.' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   if (process.env.NODE_ENV !== 'production') {
