@@ -1,0 +1,6 @@
+{
+  "name": "Verdict — Gemini 4 Hackathon Evaluator",
+  "description": "Evaluate hackathon artifacts against Build with Gemini 4 best practices using calibrated Decisions API rubrics and Interactions API architecture audits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
